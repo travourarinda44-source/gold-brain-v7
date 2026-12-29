@@ -1,0 +1,99 @@
+
+<!DOCTYPE html><html><head><meta charset='utf-8'><meta name=viewport content='width=device-width,initial-scale=1'>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#263238,#07070b 60%);color:#fff;font-family:Arial;text-align:center;padding:20px}
+h1{margin:5px;letter-spacing:2px}.sub{color:#bbb;font-size:13px}
+.markets{display:flex;gap:8px;overflow-x:auto;padding:14px 2px}
+.markets button{white-space:nowrap;background:#222;color:#fff;border:1px solid #555;padding:12px 16px;border-radius:25px;font-weight:bold}
+.markets button.active{background:gold;color:#000}
+#mode{width:100%;padding:15px;border-radius:18px;border:2px solid #00e676;background:#062b18;color:#fff;font-size:18px;font-weight:900}
+#mode.real{border-color:#ff1744;background:#3b000a}
+#p{font-size:50px;font-weight:900;text-shadow:0 0 25px gold;margin:12px}
+#s{font-size:42px;font-weight:900;padding:28px;background:#222;border:2px solid gold;border-radius:24px;margin:18px 0}
+.buy{background:linear-gradient(135deg,#00c853,#00695c)!important}.sell{background:linear-gradient(135deg,#ff1744,#7f0000)!important}
+#start{background:linear-gradient(135deg,#ffe082,gold);border:0;padding:16px 42px;border-radius:30px;font-size:20px;font-weight:900}
+.card{background:rgba(255,255,255,.08);border:1px solid rgba(255,215,0,.35);padding:18px;border-radius:20px;margin-top:18px;line-height:1.8}
+canvas{width:100%;height:110px;background:rgba(0,0,0,.35);border-radius:18px}
+.bar{height:14px;background:#333;border-radius:10px;overflow:hidden;margin:6px 0 12px}
+.fill{height:100%;width:0%}.g{background:#00e676}.r{background:#ff1744}
+.row{display:flex;gap:10px}.row div{flex:1}
+input{width:100%;padding:12px;border-radius:12px;border:0;text-align:center;font-size:17px;font-weight:bold}
+.winloss{display:flex;gap:10px;margin-top:12px}
+.winloss button{flex:1;padding:16px;border:0;border-radius:16px;font-size:18px;font-weight:900;color:#fff}
+#winBtn{background:#00a152}#lossBtn{background:#c62828}
+</style></head><body>
+<h1>🌍 6-BRAIN MARKETS</h1><div class=sub>v6 • HISTORY + ALARM</div>
+<div class=markets id=m></div>
+<button id=mode onclick=toggleMode()>🟢 DEMO MODE - tap for REAL</button>
+<div id=p>Loading...</div><canvas id=c width=600 height=220></canvas>
+<div id=s>READY</div><button id=start onclick=start()>▶ START BOT</button>
+<div class=card>
+<div class=row><div>Balance $<input id=bal type=number value=100></div>
+<div>Risk %<input id=risk type=number value=1></div></div>
+BUY <span id=bv>0</span>/100<div class=bar><div id=bb class='fill g'></div></div>
+SELL <span id=ev>0</span>/100<div class=bar><div id=eb class='fill r'></div></div>
+<div id=d>Pick market, tap START dia</div>
+<div class=winloss><button id=winBtn onclick=record('WIN')>✅ WIN</button>
+<button id=lossBtn onclick=record('LOSS')>❌ LOSS</button></div>
+<div id=stats></div><div id=hist style='text-align:left;font-size:14px'></div>
+</div>
+<script>
+const assets=[
+{name:'🥇 GOLD',sym:'XAU',dec:2},{name:'🥈 SILVER',sym:'XAG',dec:3},
+{name:'🛢️ OIL',sym:'WTI',dec:2},{name:'₿ BTC',sym:'BTC',dec:0},
+{name:'Ξ ETH',sym:'ETH',dec:0},{name:'💶 EURUSD',sym:'EUR',dec:5}];
+let cur=assets[0],a=[],last=0,on=0,mode='DEMO',lastTrade='No signal yet';
+let history=JSON.parse(localStorage.getItem('tradeHistory')||'[]');
+function toggleMode(){mode=mode=='DEMO'?'REAL':'DEMO';let b=document.getElementById('mode');
+ b.className=mode=='REAL'?'real':'';b.innerText=mode=='REAL'?'🔴 REAL MODE - real money dia!':'🟢 DEMO MODE - tap for REAL';
+ if(mode=='REAL'&&!confirm('REAL money mode. Risk only 1%. Continue?'))toggleMode()}
+function record(r){history.unshift(r+' | '+lastTrade+' | '+new Date().toLocaleTimeString());
+ history=history.slice(0,20);localStorage.setItem('tradeHistory',JSON.stringify(history));showHist()}
+function showHist(){let w=history.filter(x=>x.startsWith('WIN')).length,l=history.length-w;
+ stats.innerHTML='<b>Record: '+w+'W - '+l+'L</b> '+(history.length?'('+Math.round(w/history.length*100)+'% win rate)':'');
+ hist.innerHTML=history.join('<br>')}
+assets.forEach((x,i)=>{let b=document.createElement('button');b.innerText=x.name;if(i==0)b.className='active';
+ b.onclick=()=>{cur=x;document.querySelectorAll('.markets button').forEach(z=>z.className='');b.className='active';load();if(on)t()};m.appendChild(b)});
+function load(){a=JSON.parse(localStorage.getItem('prices_'+cur.sym)||(cur.sym=='XAU'?localStorage.getItem('goldPrices'):null)||'[]');
+ s.className='';s.innerText='READY';p.innerText=a.length?fmt(a[a.length-1]):'Loading...';chart();
+ d.innerText=cur.name+' memory: '+a.length+' prices'}
+function fmt(x){return (cur.sym=='EUR'?'':'$')+x.toFixed(cur.dec)}
+const ema=(p,n)=>{let k=2/(n+1),e=p[0];for(let x of p)e=x*k+e*(1-k);return e};
+function rsi(p){let g=0,l=0;for(let i=p.length-14;i<p.length;i++){let d=p[i]-p[i-1];g+=Math.max(d,0);l+=Math.max(-d,0)}return l?100-100/(1+g/l):100}
+function score(side){let p=a,x=p[p.length-1],r=rsi(p),mm=ema(p,12)-ema(p,26),s=0;
+ let ma=p.slice(-20).reduce((u,v)=>u+v)/20,sd=Math.sqrt(p.slice(-20).reduce((u,v)=>u+(v-ma)**2,0)/20)||x*.0001;
+ if(side=='BUY'){if(ema(p,10)>ema(p,50))s+=25;if(r>50&&r<70)s+=20;if(mm>0)s+=20;if(x>ma&&x<ma+sd)s+=15;if(x<Math.max(...p.slice(-50)))s+=10}
+ else{if(ema(p,10)<ema(p,50))s+=25;if(r>30&&r<50)s+=20;if(mm<0)s+=20;if(x<ma&&x>ma-sd)s+=15;if(x>Math.min(...p.slice(-50)))s+=10}
+ if(sd>x*.00005)s+=10;return s}
+function chart(){let x=c.getContext('2d');x.clearRect(0,0,600,220);if(a.length<2)return;
+ let mn=Math.min(...a),mx=Math.max(...a),rg=(mx-mn)||1;x.beginPath();x.strokeStyle='gold';x.lineWidth=5;
+ a.forEach((v,i)=>{let px=i/(a.length-1)*580+10,py=200-(v-mn)/rg*180;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}
+function speak(msg){try{
+ let u=new SpeechSynthesisUtterance(msg);
+ let voices=speechSynthesis.getVoices();
+ u.voice=voices.find(v=>/female|woman|zira|samantha|google uk english female/i.test(v.name))||voices[0];
+ u.rate=.95;u.pitch=1.15;speechSynthesis.cancel();speechSynthesis.speak(u);
+}catch(e){}}
+function beep(){speak('Partner, signal ready')}
+async function price(){if(cur.sym=='EUR'){let j=await(await fetch('https://api.binance.com/api/v3/ticker/price?symbol=EURUSDT')).json();return parseFloat(j.price)}
+ let j=await(await fetch('https://api.gold-api.com/price/'+cur.sym)).json();return parseFloat(j.price)}
+async function t(){try{
+  let x=await price();if(!x)throw 0;a.push(x);a=a.slice(-120);
+  localStorage.setItem('prices_'+cur.sym,JSON.stringify(a));p.innerText=fmt(x);chart();
+  if(a.length<55){s.innerText='WAIT '+a.length+'/55';d.innerText=cur.name+' collecting brains';return}
+  let b=score('BUY'),e=score('SELL'),side=b>=e?'BUY':'SELL',best=Math.max(b,e);
+  bv.innerText=b;ev.innerText=e;bb.style.width=b+'%';eb.style.width=e+'%';
+  s.innerText=side+' '+best+'/100';s.className=best>=75?(side=='BUY'?'buy':'sell'):'';
+  let dist=x*.0008,sl=side=='BUY'?x-dist:x+dist,tp=side=='BUY'?x+dist*1.6:x-dist*1.6;
+  let riskMoney=(parseFloat(bal.value)||100)*(parseFloat(risk.value)||1)/100;
+  let baseLot=Math.max(.01,Math.min(1,riskMoney/(dist*100)));
+  let mult=best>=90?3:best>=85?2:1;
+  let lot=mode=='REAL'?baseLot:Math.min(1,baseLot*mult);
+  lastTrade=cur.name+' '+side+' '+best+'/100 @ '+fmt(x)+' lot '+lot.toFixed(2);
+  d.innerHTML=best>=75?'<b>ENTER MT5 '+mode+' '+cur.name+'</b><br>Lot '+lot.toFixed(2)+' (x'+mult+', risk $'+riskMoney.toFixed(2)+')<br>SL '+fmt(sl)+' • TP '+fmt(tp)
+   :'WAIT... need 75+<br>Suggested lot if signal: '+lot.toFixed(2);
+  if(best>=75&&Date.now()-last>300000){last=Date.now();navigator.vibrate&&navigator.vibrate([400,100,400]);speak('Partner, '+side+' '+cur.name+', score '+best+'. Enter '+mode+' now')}
+ }catch(err){d.innerText=cur.name+' price not available now dia'}}
+function start(){if(on)return;on=1;t();setInterval(t,10000)}
+load();showHist();
+</script></body></html>
